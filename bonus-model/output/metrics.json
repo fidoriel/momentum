@@ -1,0 +1,134 @@
+{
+  "test": {
+    "overall_accuracy": 0.88313,
+    "per_class": {
+      "other": {
+        "precision": 0.9373905078834324,
+        "recall": 0.9569354644432785,
+        "f1": 0.9470621573375602,
+        "pixels": 489823
+      },
+      "building": {
+        "precision": 0.5738085756006903,
+        "recall": 0.41076689157084484,
+        "f1": 0.47878821444395214,
+        "pixels": 21046
+      },
+      "building_site": {
+        "precision": 0.8116197183098591,
+        "recall": 0.07055402509947964,
+        "f1": 0.1298225851872712,
+        "pixels": 6534
+      },
+      "park": {
+        "precision": 0.19638069705093833,
+        "recall": 0.04198910862711379,
+        "f1": 0.069185360094451,
+        "pixels": 13956
+      },
+      "liveable_area": {
+        "precision": 0.6325695178619724,
+        "recall": 0.7496539968823298,
+        "f1": 0.6861527999093254,
+        "pixels": 68641
+      }
+    },
+    "confusion_matrix": {
+      "rows_true_cols_pred": [
+        "other",
+        "building",
+        "building_site",
+        "park",
+        "liveable_area"
+      ],
+      "values": [
+        [
+          468729,
+          2672,
+          54,
+          1896,
+          16472
+        ],
+        [
+          3632,
+          8645,
+          14,
+          58,
+          8697
+        ],
+        [
+          4832,
+          80,
+          461,
+          63,
+          1098
+        ],
+        [
+          9666,
+          77,
+          5,
+          586,
+          3622
+        ],
+        [
+          13177,
+          3592,
+          34,
+          381,
+          51457
+        ]
+      ]
+    },
+    "n_pixels": 600000
+  },
+  "features": [
+    "blue",
+    "green",
+    "red",
+    "nir",
+    "rededge1",
+    "rededge2",
+    "rededge3",
+    "nir08",
+    "swir16",
+    "swir22",
+    "ndvi",
+    "ndbi",
+    "mndwi",
+    "red_mean30m",
+    "red_std30m",
+    "red_mean70m",
+    "red_std70m",
+    "red_mean150m",
+    "red_std150m",
+    "nir_mean30m",
+    "nir_std30m",
+    "nir_mean70m",
+    "nir_std70m",
+    "nir_mean150m",
+    "nir_std150m",
+    "ndvi_mean30m",
+    "ndvi_std30m",
+    "ndvi_mean70m",
+    "ndvi_std70m",
+    "ndvi_mean150m",
+    "ndvi_std150m",
+    "ndbi_mean30m",
+    "ndbi_std30m",
+    "ndbi_mean70m",
+    "ndbi_std70m",
+    "ndbi_mean150m",
+    "ndbi_std150m",
+    "ndvi_mean310m"
+  ],
+  "class_weights": {
+    "other": 3.4923224702525495,
+    "building": 0.13861514269669742,
+    "building_site": 0.05166616075764935,
+    "park": 0.12222276154231422,
+    "liveable_area": 0.48887812962906746
+  },
+  "train_pixels": 170209,
+  "rounds": 400,
+  "split": "1 km tiles, (col*2 + row*3) % 5 == 0 held out"
+}

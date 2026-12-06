@@ -1,0 +1,10 @@
+# Large downloads; rebuilt by step1/step2 (sources in provenance.jsonl)
+data/scene*.tif
+data/scl*.tif
+data/labels_region.tif
+data/*.geojson
+.venv/
+__pycache__/
+
+# Orthophoto pipeline: 20 cm tiles (~18 GB), 1 m mosaic, labels and full-resolution prediction
+data_dop/

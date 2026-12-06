@@ -1,0 +1,42 @@
+{
+  "building": {
+    "by_zone": {
+      "flood_rp500": 373,
+      "flood_rp100": 342,
+      "flood_rp10": 269,
+      "wildfire": 2144
+    },
+    "finds": 2145,
+    "area_ha": 253.4
+  },
+  "building_site": {
+    "by_zone": {
+      "flood_rp500": 0,
+      "flood_rp100": 0,
+      "flood_rp10": 0,
+      "wildfire": 12
+    },
+    "finds": 12,
+    "area_ha": 15.3
+  },
+  "park": {
+    "by_zone": {
+      "flood_rp500": 8,
+      "flood_rp100": 6,
+      "flood_rp10": 5,
+      "wildfire": 79
+    },
+    "finds": 79,
+    "area_ha": 76.0
+  },
+  "liveable_area": {
+    "by_zone": {
+      "flood_rp500": 71,
+      "flood_rp100": 62,
+      "flood_rp10": 44,
+      "wildfire": 633
+    },
+    "finds": 633,
+    "area_ha": 1101.3
+  }
+}
