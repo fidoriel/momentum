@@ -74,7 +74,7 @@ The **Hazards** tab opens on the simulator:
 - **Infrastructure:** substations, power lines, the power plant, railways, waterways and protected areas, drawn on the ground. Each has its own switch.
 - **2031 projects on the map** (`twin/web/overlay.js`, in Redesign 2031):
   - **Flood:** the 10 drainage pumping stations (blue squares with their m³/s, `pumps.json` from `scripts/twin_pumps.py`), the raised substations and the railway on embankments.
-  - **Wildfire:** the 39 km sprinkler line along the forest edge (cyan) and its 33 pumps on batteries (teal), from `scripts/26_sprinklers.py --twin`. The fire itself honours the line: a hex the sprinklers wet catches at a tenth of the usual chance (`WET` in `twin/web/fire-sim.js`), and the readout counts the lightings the line held. The smoke-camera towers (slate triangles) and the firefighting water points (navy circles at open water, diamonds for buried tanks) come from `scripts/28_firesafe.py --twin`. `scripts/fire_compare.mjs` runs the same fire 10 times on today, the 2031 design, and the design with sprinklers (`data/projects/fire_sim.json`).
+  - **Wildfire:** the 39 km sprinkler line along the forest edge (cyan) and its 33 pumps on batteries (teal), from `scripts/26_sprinklers.py --twin`. In the twin this line is shown only while the twin's own [sprinkler line](#the-sprinkler-line-against-the-wildfire) is off, and the fire no longer uses it: it protected people but few buildings. `scripts/fire_compare.mjs` still runs it (a hex it wets catches at a tenth of the usual chance, `WET` in `twin/web/fire-sim.js`). The smoke-camera towers (slate triangles) and the firefighting water points (navy circles at open water, diamonds for buried tanks) come from `scripts/28_firesafe.py --twin`. `scripts/fire_compare.mjs` runs the same fire 10 times on today, the 2031 design, and the design with sprinklers (`data/projects/fire_sim.json`).
   - **Heat:** the 64 drinking and mist fountains (blue drops, each labelled with the people within 250 m), from `scripts/27_fountains.py --twin`.
 - **Building card:** click a building for its estimated residents and every PangeAI value at its location, each with its receipt.
 
@@ -126,14 +126,14 @@ In street mode the pontoon streets are drawn as dark asphalt at street level; in
 - **Close streets merge:** where two carved streets are a single terrain cell (10 m) apart, for example the two carriageways of a dual carriageway, the cell between them is carved too, and they become one channel. With streets ≥ 8 m that adds 200 cells.
 - **Not modelled yet:** the pontoons themselves (their structure and the lowering) and people swimming. The cooling from evaporation is modelled simply: see [A hot day](#a-hot-day).
 
-## Water barriers against the wildfire
-The **"Water barriers where the wildfire meets the city"** checkbox under the scenarios is off by default; `?firebarriers=1` turns it on at load.
-- It lays a sprinkler line on every hex edge where the fire could jump from burnable land (fuel ≥ 0.05, the least that burns) outside the scored wildfire zone into the zone with homes. That is 2,594 edges.
-- The fire cannot cross them. Switching them on or off lights the fire afresh.
-- They are sprinklers, not walls: a blue pipe along each edge with a sprinkler every 8 m that sprays all the time, throwing water both ways along the line, so the strip stays soaked. The pipes are always drawn; the jets near the camera (within about 1.5 camera distances, closer than 4 km).
-- Browser run (worst-case wildfire): without barriers the fire burns 9,715 hexes and reaches 6,837 hexes with homes. With them it burns 1,440 and reaches none.
-- The damage readout still counts 81 buildings in the fire's path: buildings that stand outside the scored zone.
-- Code: `setBarriers` in `twin/web/fire-sim.js`, `sendFireBarriers` in `twin/web/terrain-worker.js`.
+## The sprinkler line against the wildfire
+The **"Sprinkler line between the forest and the buildings"** checkbox under the scenarios is on by default in Redesign 2031 and off today; `?firebarriers=1` or `=0` sets it at load.
+- **Where it goes:** the fewest H3 hexes that, kept wet, cut every way the fire can take from the deep forest (where the fires start: hexes of fuel ≥ 0.85 with six such neighbours) to any hex with buildings. That is a minimum vertex cut, computed in the browser with a max flow (Dinic) in about 60 ms: 364 hexes today, 221 in the 2031 city (fewer buildings near the forest). Buildings that stand in the deep forest itself cannot be cut off.
+- **Why it moved:** the earlier placements protected people but not buildings. In a Node run of 5 fire starts on the 2031 city, the forest-edge line from `scripts/26_sprinklers.py` (539 hexes, placed by where residents stay; a wet hex still catches at a tenth of the chance) left about 27,000 buildings reached on average, against 36,700 with no line. The minimum cut leaves 19. The edge line of the earlier twin (every edge from wildland into the scored zone, 2,594 edges) stopped the fire too, but it is more than seven times as long.
+- **How it works in the model:** a hex on the line does not burn (its ground is soaked), so the fire cannot cross it. The assumption matters: if a soaked hex still caught at a tenth of the chance, one row would not hold. In the same Node run it needs three rows (1,821 hexes) to bring the buildings reached down to about 5,700.
+- **On the map:** a blue pipe along each line hex's edges toward the forest, with a sprinkler every 8 m spraying all the time (about 6,800 in the 2031 city). The pipes are always drawn; the jets near the camera (within about 1.5 camera distances, closer than 4 km). While the line is on, the overlay hides the earlier forest-edge line's cyan dots and pumps.
+- **Browser run** (worst-case wildfire): today with no line the fire burns 9,715 hexes and reaches 45,464 buildings; in the 2031 city with the line it burns 2,683 and reaches 35 buildings (76 people).
+- Code: `sprinklerLine` and `setBarriers` in `twin/web/fire-sim.js`, `sendFireBarriers` in `twin/web/terrain-worker.js`, `homeHexes` in `twin/web/hazards.js`.
 
 ## A hot day
 Switching **Summer heat** on runs a hot day (`twin/web/heat-sim.js`, in the ground worker), from 06:00 to 22:00 in about a minute. In Auto mode the pontoons go down for it.
@@ -147,6 +147,13 @@ Switching **Summer heat** on runs a hot day (`twin/web/heat-sim.js`, in the grou
 - **Readout:** the time, the air, the evaporation rate, the m³ (and mm) the channels gave to the air, how much cooler it is along the channels (mean and most), and how many people live where it is at least 0.5 K cooler.
 - **Browser run** (streets ≥ 8 m, the Hot day film): at 15:00 the air along the channels is 0.2 K cooler on average than with streets, up to 0.6 K; by 17:30 the channels have given about 6,500 m³ of water to the air (6 mm), and over the whole day about 7,000 m³ (7.7 mm). That is modest, and the model says so: a channel 8–20 m wide covers about a tenth of a 66 m hex.
 - **Not modelled:** buildings' shade, the night (heat stored in the city), and the humidity the water adds to the air.
+
+## The green city
+The **"Green city: trees, green roofs and climbing plants"** checkbox (under Today / Redesign) is on by default in Redesign 2031 and off today; `?green=1` or `=0` sets it at load. It is drawn, not modelled: no tree, roof or wall plant changes the flood, the fire (no fuel is added) or the heat (no shade, no evaporation).
+- **Trees:** 163,358 trees, placed by rule over the twin's own data by `scripts/29_greening.mjs`, not a tree survey. Street trees go on both sides of every street that is not a motorway, trunk road, link or service way, one every 13 m, 2.5 m beyond the carriageway (66,968). Park trees are scattered over the parks (31,165). Yard trees go in the free ground within 40 m of a building: gardens and courtyards (65,225). No tree stands on or within 2 m of a building, on a carriageway, on water, on the railway, in a historic garden or within 60 m of a landmark, and trees stay at least 6 m apart. The forests are not planted: the aerial photo has them.
+- **On the map:** low-poly trees standing on the terrain: a trunk and a round crown (broadleaf, in three greens) or a cone (pine), 6–24 m tall. They are built in 1 km squares within about 2–5 km of the camera's target, none from 12 km out (`setTrees` in `twin/web/terrain-worker.js`).
+- **Buildings:** every other building gets a planted roof (sedum and grasses, a few gravel patches) and climbing plants in about half of its 6 m wall bays, from the ground up to 3–14 m. These are drawn in the building shader (`twin/web/shaders.js`, `U.GREEN`), so they rise and sink with the buildings. A building that a hazard layer colours keeps more of its own colour.
+- **Left as they are:** 909 buildings keep their face (`landmarks.json`, flagged as landmarks in `twin/web/worker.js`). These are every building in the historic gardens (Park Sanssouci, Park Charlottenhof, Neuer Garten, Park Babelsberg, Pfingstberg, Park Sacrow: the park pieces round the palaces, 526 buildings), the 62 churches and other places of worship (their OSM building class), and the listed landmarks round Sanssouci, the old town, the Holländisches Viertel, the Alexandrowka, the Telegrafenberg and Babelsberg (the building under each point and those whose middle is within its radius; the list is in the script). The historic gardens get no new trees either.
 
 ## Films
 Under **Play simulation** (which plays every scenario in turn), each hazard has its own film that starts from a clean city: **Flood defences**, **Wildfire defences** and **Hot day**. `?play=flood`, `?play=fire`, `?play=heat` (or `?play=tour`) starts one once the Hazards tab is open; add `&film` to hide the hover cards for a recording.
@@ -194,6 +201,8 @@ cargo run --release -p pipeline -- potsdam layers   # hazard layers only (after 
 cargo run --release -p pipeline -- potsdam compress # rerun after any step that rewrites web/data/potsdam/
 ```
 Downloads are cached in `twin/cache/`. The steps run in the order listed above, and each one can be run on its own.
+
+The green city's trees and landmark list (`trees.bin`, `landmarks.json`) come from the tiles, streets, parks and water above: run `node scripts/29_greening.mjs` from the repo root after rebuilding them.
 
 ## Rebuild the renderer (optional)
 Only needed if you change threers itself. Clone [threers](https://github.com/eugenehp/threers), then run:

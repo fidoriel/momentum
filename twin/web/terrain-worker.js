@@ -38,6 +38,8 @@
 //                                                 change) and vapour rising off the channels -> { op: 'heat', … }
 //   { op: 'rise', hold?, go? }                     the barriers on the map: hold them in the ground, or let
 //                                                 them rise (for the films: they rise while the camera watches)
+//   { op: 'trees', url, on }                       the green city's trees (trees.bin, scripts/29_greening.mjs): drawn
+//                                                 in 1 km squares near the camera (view)
 
 import { Terrain, drape, subdivide, loadPolys } from './terrain.js';
 import { setDataVersion, setParts, dataUrl, fetchBin } from './dataurl.js';
@@ -82,9 +84,10 @@ self.onmessage = async ({ data: d }) => {
   if (d.op === 'canalStats') { canalStats(d); return; }
   if (d.op === 'drainage') { setDrainage(d); return; }
   if (d.op === 'traffic') { setTraffic(d); return; }
-  if (d.op === 'view') { view = d; if (traffic && !trafficTimer) trafficTick(); if (heatOn) heatDirty = true; if (curtainOn && !sprinklerTimer) sprinklerTick(); return; }
+  if (d.op === 'view') { view = d; if (traffic && !trafficTimer) trafficTick(); if (heatOn) heatDirty = true; if (curtainOn && !sprinklerTimer) sprinklerTick(); if (treesOn) treesNear(); return; }
   if (d.op === 'heat') { heat(d); return; }
   if (d.op === 'rise') { setRise(d); return; }
+  if (d.op === 'trees') { setTrees(d); return; }
   if (d.op === 'fetch') { await T.fetchTiles(d.order); tilesIn(); postMessage({ op: 'all' }); return; }
   if (d.op === 'mesh') {
     const m = T.tileMesh(d.node || T.meta.tiles[d.k], d.step);
@@ -528,20 +531,16 @@ function sendFire(m) {
   }
 }
 async function fire(d) {
-  fireSim ||= hexes(d.url).then(async h => {
-    const sim = new FireSim(h, surveyed);
-    // the sprinklers' wet hexes along the forest edge (scripts/26_sprinklers.py), when the city has them
-    if (d.sprinklers) sim.setWet(await fetch(d.sprinklers).then(r => (r.ok ? r.json() : null)).then(j => j?.wet_h3).catch(() => null));
-    return sim;
-  });
+  fireSim ||= hexes(d.url).then(h => new FireSim(h, surveyed));
   const sim = liveFire = await fireSim;
   if (fireShown !== !!d.on) { fireShown = !!d.on; if (liveFlood) sendFloodMesh(liveFlood); }
   applyWet();
   const redesign = !!d.design !== !!sim.design;
   sim.setDesign(d.design);
-  // water barriers where the wildfire meets the city (fire-sim.js setBarriers)
-  const barriers = !!d.barriers, changed = barriers !== !!sim.blocked;
-  if (changed) sim.setBarriers(barriers);
+  // the sprinkler line between the forest and the buildings (fire-sim.js setBarriers: a minimum cut,
+  // placed again when the city changes)
+  const barriers = !!d.barriers, changed = barriers !== !!sim.line || (barriers && redesign);
+  if (changed) sim.setBarriers(barriers, d.homes);
   sendFireBarriers(sim, barriers);
   sim.setOn(d.on, d.on && (redesign || changed));   // the city or its defences changed under a burning fire: light it afresh
   if (!d.on) { clearTimeout(fireTimer); fireTimer = 0; sendFire({ burning: EMPTY(), burnt: EMPTY() }); postMessage({ op: 'fire', burning: 0, burnt: 0, homes: 0, done: true }); postFire(sim, true, true); return; }
@@ -554,10 +553,9 @@ async function fire(d) {
 const PIPE_W = 0.5, PIPE_H = 0.35, SPRINKLER_EVERY = 8, JET_TOP = 5, JET_REACH = 5.5;
 let curtainOn = null, curtainKey = '', liveFire = null, sprinklerLines = [], sprinklerTimer = 0, jetsSent = false;
 function sendFireBarriers(sim, on) {
-  const key = `${on}`;   // the pipes; the jets read riseFactor() as they go (held: laid but not yet spraying)
+  const key = `${on}|${sim._lineKey}|${sim.design}`;   // the pipes; the jets read riseFactor() as they go (held: laid but not yet spraying)
   if (key === curtainKey) return;
   curtainKey = key;
-  const posted = on === curtainOn;
   curtainOn = on;
   const B = new Builder(), pts = [];
   sprinklerLines = [];
@@ -582,7 +580,7 @@ function sendFireBarriers(sim, on) {
   }
   const x = B.done() || EMPTY();
   send('fire:barriers', { mat: 'sprinklerPipe', pos: x.pos, nrm: x.nrm, idx: x.idx }, { op: 'part', id: 'fire:barriers' });
-  if (!posted) postMessage({ op: 'fireBarriers', on, edges: on ? sim.barrierEdges().length : 0, heads: on ? sprinklerLines.reduce((a, l) => a + Math.floor(l[4] / SPRINKLER_EVERY) + 1, 0) : 0, pts });
+  postMessage({ op: 'fireBarriers', on, hexes: on ? sim._line.hexes : 0, edges: on ? sim.barrierEdges().length : 0, heads: on ? sprinklerLines.reduce((a, l) => a + Math.floor(l[4] / SPRINKLER_EVERY) + 1, 0) : 0, pts });
   if (!sprinklerTimer) sprinklerTick();
 }
 /** The sprinklers' jets near the camera, a few times a second (their height grows as they rise). */
@@ -979,4 +977,91 @@ function sendHeatMesh(id, mesh) {
   heatSent.set(key, !!mesh);
   const x = mesh || EMPTY();
   send(key, { mat: id, pos: x.pos, nrm: x.nrm, idx: x.idx }, { op: 'part', id: key });
+}
+
+// ---------- the green city's trees (trees.bin, scripts/29_greening.mjs) ----------
+// Low-poly trees standing on the terrain: a trunk (a three-sided prism) and a crown, round (broadleaf:
+// three rings of six) or a cone (pine), in one of three greens. They are built in 1 km squares
+// within TREE_NEAR of the camera's target (more when it is further out, none from TREE_FAR), and a square
+// is emptied again once it is well out of reach, so the GPU holds the trees round the view, not 160,000.
+const TREE_SQ = 1000, TREE_FAR = 12000;
+const TREE_MATS = ['treeTrunk', 'treeCrown0', 'treeCrown1', 'treeCrown2', 'treePine'];
+let treesP = null, treesOn = false;
+const treeSquares = new Map();   // key -> 'built' (its meshes are in) | 'busy'
+function parseTrees(buf) {
+  const dv = new DataView(buf), n = dv.getUint32(4, true);
+  if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'TRE1') throw new Error('trees.bin: bad magic');
+  const t = { n, x: new Float32Array(buf.slice(8, 8 + 4 * n)), z: new Float32Array(buf.slice(8 + 4 * n, 8 + 8 * n)),
+    h: new Uint16Array(buf.slice(8 + 8 * n, 8 + 10 * n)), kind: new Uint8Array(buf, 8 + 10 * n, n), shade: new Uint8Array(buf, 8 + 11 * n, n) };
+  // by square
+  t.sq = new Map();
+  for (let i = 0; i < n; i++) {
+    const k = `${Math.floor(t.x[i] / TREE_SQ)}_${Math.floor(t.z[i] / TREE_SQ)}`;
+    (t.sq.get(k) || t.sq.set(k, []).get(k)).push(i);
+  }
+  return t;
+}
+async function setTrees(d) {
+  treesOn = !!d.on;
+  if (treesOn) { treesP ||= Promise.all([inited.then(() => fetchBin(d.url, gz)), allTiles]).then(([b]) => parseTrees(b)); await treesP; }
+  if (!treesOn) { for (const k of treeSquares.keys()) dropSquare(k); return; }
+  treesNear();
+}
+function dropSquare(k) {
+  treeSquares.delete(k);
+  for (const m of TREE_MATS) send(`trees:${k}:${m}`, { mat: m, ...EMPTY() }, { op: 'part', id: `trees:${k}:${m}` });
+}
+async function treesNear() {
+  if (!treesOn || !view || !treesP) return;
+  const t = await treesP, r = view.dist > TREE_FAR ? -1 : Math.min(5000, Math.max(1800, view.dist * 1.3));
+  const near = (k, rr) => { const [a, b] = k.split('_').map(Number); const cx = (a + 0.5) * TREE_SQ, cz = (b + 0.5) * TREE_SQ; return Math.hypot(cx - view.x, cz - view.z) < rr + TREE_SQ * 0.71; };
+  for (const k of [...treeSquares.keys()]) if (!near(k, r * 1.4)) dropSquare(k);
+  if (r < 0) return;
+  const want = [...t.sq.keys()].filter(k => !treeSquares.has(k) && near(k, r));
+  for (const k of want) { treeSquares.set(k, 'built'); buildSquare(t, k); }
+}
+function buildSquare(t, k) {
+  const B = TREE_MATS.map(() => ({ pos: [], nrm: [], idx: [] }));
+  const put = (m, p, nr) => { const g = B[m]; g.pos.push(...p); g.nrm.push(...nr); return g.pos.length / 3 - 1; };
+  for (const i of t.sq.get(k)) {
+    const x = t.x[i], z = t.z[i], y = T ? T.sample(x, z) : 0;
+    if (!Number.isFinite(y)) continue;
+    const h = t.h[i] / 10, rot = (i * 2.399963) % (2 * Math.PI), pine = t.kind[i] === 2;
+    // trunk: three sides, to under the crown
+    {
+      const g = B[0], rt = Math.max(0.18, h * 0.022), ht = h * (pine ? 0.35 : 0.45), v0 = g.pos.length / 3;
+      for (let q = 0; q < 3; q++) {
+        const a = rot + q * 2 * Math.PI / 3, cx = Math.cos(a), cz = Math.sin(a);
+        put(0, [x + rt * cx, y - 0.3, z + rt * cz], [cx, 0, cz]); put(0, [x + rt * cx, y + ht, z + rt * cz], [cx, 0, cz]);
+      }
+      for (let q = 0; q < 3; q++) { const a = v0 + 2 * q, b = v0 + 2 * ((q + 1) % 3); g.idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    }
+    if (pine) {
+      // a cone from a third of the way up, six sides
+      const g = B[4], R = h * 0.2, y0 = y + h * 0.28, v0 = g.pos.length / 3;
+      put(4, [x, y + h, z], [0, 1, 0]);
+      for (let q = 0; q < 6; q++) { const a = rot + q * Math.PI / 3, cx = Math.cos(a), cz = Math.sin(a); put(4, [x + R * cx, y0, z + R * cz], [cx * 0.8, 0.6, cz * 0.8]); }
+      put(4, [x, y0 + 0.5, z], [0, -1, 0]);
+      for (let q = 0; q < 6; q++) { const a = v0 + 1 + q, b = v0 + 1 + (q + 1) % 6; g.idx.push(v0, a, b, v0 + 7, b, a); }
+    } else {
+      // a round crown: three staggered rings of six between a bottom and a top point (an ellipsoid, roughly)
+      const m = 1 + t.shade[i], g = B[m], R = h * (t.kind[i] === 0 ? 0.3 : 0.36), ry = h * 0.34, yc = y + h * 0.64, v0 = g.pos.length / 3;
+      const vert = (dx, dy, dz) => { const l = Math.hypot(dx / R, dy / ry, dz / R) || 1; put(m, [x + dx, yc + dy, z + dz], [dx / R / l, dy / ry / l, dz / R / l]); };
+      vert(0, ry, 0);
+      const LAT = [0.95, 0.15, -0.6];   // ring latitudes (radians), top to bottom
+      LAT.forEach((la, r) => { for (let q = 0; q < 6; q++) { const a = rot + (q + r * 0.5) * Math.PI / 3; vert(R * Math.cos(la) * Math.cos(a), ry * Math.sin(la), R * Math.cos(la) * Math.sin(a)); } });
+      vert(0, -ry * 0.85, 0);
+      const ring = (r, q) => v0 + 1 + r * 6 + ((q % 6) + 6) % 6, bot = v0 + 19;
+      for (let q = 0; q < 6; q++) {
+        g.idx.push(v0, ring(0, q), ring(0, q + 1));
+        for (let r = 0; r < 2; r++) g.idx.push(ring(r, q), ring(r + 1, q), ring(r, q + 1), ring(r, q + 1), ring(r + 1, q), ring(r + 1, q + 1));
+        g.idx.push(bot, ring(2, q + 1), ring(2, q));
+      }
+    }
+  }
+  TREE_MATS.forEach((m, j) => {
+    const g = B[j], id = `trees:${k}:${m}`;
+    const spec = g.idx.length ? { pos: Float32Array.from(g.pos), nrm: Float32Array.from(g.nrm), idx: Uint32Array.from(g.idx) } : EMPTY();
+    send(id, { mat: m, castShadow: true, ...spec }, { op: 'part', id });
+  });
 }

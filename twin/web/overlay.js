@@ -211,8 +211,9 @@ export async function startOverlay(o) {
     const showMove = hz.design && flows.length > 0 && !flood && !hz.active.has('wildfire') && !hz.active.has('heat');
     const showInfra = flood && subs.length > 0;
     const showSpr = hz.design && hz.active.has('wildfire') && sprSystems.length > 0;
+    const oldLine = !hz.sprinklersOn;   // the earlier forest-edge line: only while the twin's own sprinkler line is off
     const showFount = hz.design && hz.active.has('heat') && founts.length > 0;
-    const state = `${cam.p}|${cam.t}|${W}x${H}|${showMove}|${showInfra}|${showSpr}|${showFount}|${hz.design}|${Math.floor(performance.now() / 2000)}`;
+    const state = `${cam.p}|${cam.t}|${W}x${H}|${showMove}|${showInfra}|${showSpr}|${oldLine}|${showFount}|${hz.design}|${Math.floor(performance.now() / 2000)}`;
     if (state === last) return;
     last = state;
     gMove.style.display = showMove ? '' : 'none';
@@ -252,7 +253,7 @@ export async function startOverlay(o) {
     if (showSpr) {
       const near = Math.hypot(cam.p[0] - cam.t[0], cam.p[1] - cam.t[1], cam.p[2] - cam.t[2]) < LABEL_WITHIN;
       sprDots.forEach(([x, z], i) => {
-        const p = P(x, ground(x, z) + 2, z);
+        const p = oldLine && P(x, ground(x, z) + 2, z);
         sprDotEls[i].setAttribute('transform', p ? `translate(${p[0].toFixed(1)},${p[1].toFixed(1)})` : 'scale(0)');
       });
       fwater.forEach((w, i) => {
@@ -264,7 +265,7 @@ export async function startOverlay(o) {
         towerEls[i].setAttribute('transform', pt ? `translate(${pt[0].toFixed(1)},${pt[1].toFixed(1)})` : 'scale(0)');
       });
       sprPumps.forEach((p, i) => {
-        const e = sprPumpEls[i], pt = P(p.x, ground(p.x, p.z) + 4, p.z);
+        const e = sprPumpEls[i], pt = oldLine && P(p.x, ground(p.x, p.z) + 4, p.z);
         e.g.setAttribute('transform', pt ? `translate(${pt[0].toFixed(1)},${pt[1].toFixed(1)})` : 'scale(0)');
         e.t.textContent = near ? `${p.q} L/s` : '';
       });
@@ -281,7 +282,7 @@ export async function startOverlay(o) {
     key.textContent = showMove ? `Arcs: ${moved.toLocaleString('en-US')} people move from the flood plain and the forest edge to ${quarters.length} new quarters (illustrative)`
       : showInfra ? (hz.design ? `Green: ${subs.length} substations raised above the worst-case water, railway on embankments${pumps.length ? `; blue: ${pumps.length} pumping stations` : ''}` : `Red: ${subs.length} substations the worst-case flood reaches`)
       : showFount && !showSpr ? `Blue drops: ${founts.length} drinking and mist fountains, each within ${fountData.reach_m} m of the people on hot ground`
-      : showSpr ? `Cyan: sprinkler line along the forest edge, ${sprSystems.reduce((a, s) => a + s.heads, 0).toLocaleString('en-US')} heads; teal: ${sprPumps.length} pumps on batteries${towers.length ? `; slate: ${towers.length} smoke-camera towers; navy: ${fwater.length} firefighting water points` : ''}` : '';
+      : showSpr ? `${oldLine ? `Cyan: sprinkler line along the forest edge, ${sprSystems.reduce((a, s) => a + s.heads, 0).toLocaleString('en-US')} heads; teal: ${sprPumps.length} pumps on batteries` : 'Blue pipes: the sprinkler line between the forest and the buildings'}${towers.length ? `; slate: ${towers.length} smoke-camera towers; navy: ${fwater.length} firefighting water points` : ''}` : '';
   }
   frame();
   return { flows, quarters, subs, rails, pumps, sprinklers: sprPumps, fountains: founts, towers, fwater };

@@ -188,7 +188,7 @@ function simplifyRing(pts, eps, maxEps = 2.0) {
 
 const SIMPLIFY = 0.35; // metres
 
-function buildPack(buf, tiles, packOrigin, lod = 0) {
+function buildPack(buf, tiles, packOrigin, lod = 0, marks = null) {
   const parsed = tiles.map(tl => parseTile(buf, tl.offset));
   // Keep walls at every level. A roof-only mesh exposes bad long diagonals in a small number of
   // complex source footprints; at an oblique overview they appear as giant floating triangles.
@@ -238,7 +238,7 @@ function buildPack(buf, tiles, packOrigin, lod = 0) {
       gid[B] = g;
       attr[B * 4] = t.year[b];
       attr[B * 4 + 1] = t.period[b];
-      attr[B * 4 + 2] = t.flags[b] + 256 * (t.yearSrc ? t.yearSrc[b] : 255);
+      attr[B * 4 + 2] = (t.flags[b] | (marks?.has(g) ? 2 : 0)) + 256 * (t.yearSrc ? t.yearSrc[b] : 255);   // landmark: its own, or listed (marks)
       hsrc[B] = t.heightSrc ? t.heightSrc[b] : 255;
       const gone = t.demolished ? t.demolished[b] : 0;
       attr[B * 4 + 3] = t.floors[b] + 256 * t.use[b] + 2048 * (gone > 1600 ? gone - 1600 : 0);
@@ -427,15 +427,18 @@ const partBuffers = parts => parts.flatMap(q => [q.pos.buffer, q.uv.buffer, q.nr
 
 // render worker port (gfx.js worker mode): finished meshes go straight there, not via the page
 let renderPort = null;
+let marksP = null;
 
 self.onmessage = async ({ data }) => {
   if (data.op === 'port') { renderPort = data.port; return; }
-  const { id, url, tiles, origin, buf: early, gz, meshId, castShadow, lod = 0 } = data;
+  const { id, url, tiles, origin, buf: early, gz, meshId, castShadow, lod = 0, marksUrl } = data;
   try {
+    // the city's listed landmarks (landmarks.json, scripts/29_greening.mjs): flagged as landmarks, so the greening leaves them out
+    const marks = marksUrl ? await (marksP ||= fetch(marksUrl).then(r => r.ok ? r.json() : null).then(j => new Set(j?.gids || []), () => new Set())) : null;
     // prefetched by the page while the renderer started, else fetched here
     const buf = early ? await gunzip(early) : await fetchBin(url, gz);
     const t0 = performance.now();
-    const m = buildPack(buf, tiles, origin, lod);
+    const m = buildPack(buf, tiles, origin, lod, marks);
     const p = m.pick;
     const pickBufs = [
       p.gid.buffer, p.attr.buffer, p.hsrc.buffer, p.bbox.buffer, p.top.buffer, p.base.buffer, p.partStart.buffer,

@@ -37,6 +37,9 @@ const CITY_NAMES = { potsdam: 'Potsdam', sf: 'SF', bay: 'Bay Area', nyc: 'New Yo
 const SITE = window.__SITE || null;
 const CITIES = SITE?.cities?.map(c => c.id) || ['potsdam'];
 const FLAG = { approx: 1, landmark: 2, parcel: 4, estHeight: 8, tract: 16 };
+// the green city (scripts/29_greening.mjs): trees.bin, and landmarks.json (the buildings the greening leaves out)
+const GREEN = CITY === 'potsdam';
+let greenMetaP = null;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -175,7 +178,7 @@ function dispatch() {
     slot.busy = true;
     slot.w.onmessage = ({ data }) => { slot.busy = false; ok(data); dispatch(); };
     slot.w.onerror = e => { slot.busy = false; fail(new Error(e.message)); dispatch(); };
-    const msg = { id: p.file, url: p.url, tiles: p.tiles, origin: p.origin, gz: GZ, meshId: p.meshId, castShadow: SHADOWS, lod };
+    const msg = { id: p.file, url: p.url, tiles: p.tiles, origin: p.origin, gz: GZ, meshId: p.meshId, castShadow: SHADOWS, lod, marksUrl: GREEN ? dataUrl(dir + 'landmarks.json') : null };
     if (buf) slot.w.postMessage({ ...msg, buf }, [buf]); else slot.w.postMessage(msg);
   }
 }
@@ -259,7 +262,7 @@ groundWorker.onmessage = ({ data: d }) => {
   else if (d.op === 'floodDepth') hz?.damage.floodState(d);   // live damage (damage.js)
   else if (d.op === 'fireState') hz?.damage.fireState(d);
   else if (d.op === 'traffic') { status.traffic = d; hz?.trafficStatus(d); }
-  else if (d.op === 'fireBarriers') { status.fireBarriers = { on: d.on, edges: d.edges }; hz?.fireBarriersStatus(d); }
+  else if (d.op === 'fireBarriers') { status.fireBarriers = { on: d.on, edges: d.edges, hexes: d.hexes }; hz?.fireBarriersStatus(d); }
   else if (d.op === 'gates') { status.gates = d.list.length; hz?.gatesList(d.list, d.walls); }
   else if (d.op === 'trafficPts') hz?.trafficPoints(d);
   else if (d.op === 'heat') { status.heat = d; hz?.heatStatus(d); }
@@ -333,7 +336,7 @@ const hz = noYearsCity ? new Hazards({
   // the flood the fluid plays: 0, 1, 2 for 1-in-10, 100, 500 years; -1 lets the water drain
   onFlood: scenario => groundWorker.postMessage({ op: 'flood', url: dataUrl(dir + 'hex.bin'), scenario }),
   // the fire spreads while the wildfire scenario is on, and clears when it goes off
-  onFire: (on, design, barriers) => groundWorker.postMessage({ op: 'fire', url: dataUrl(dir + 'hex.bin'), sprinklers: dataUrl(dir + 'sprinklers.json'), on, design, barriers }),
+  onFire: (on, design, barriers, homes) => groundWorker.postMessage({ op: 'fire', url: dataUrl(dir + 'hex.bin'), on, design, barriers, homes }),
   // streets into canals (canals.js): carved into the terrain, where the flood fluid finds them
   onCanals: c => groundWorker.postMessage({ op: 'canals', url: dataUrl(dir + 'streets.bin'), hexUrl: dataUrl(dir + 'hex.bin'), ...c }),
   onDrainage: c => groundWorker.postMessage({ op: 'drainage', ...c }),
@@ -344,6 +347,17 @@ const hz = noYearsCity ? new Hazards({
   onHeat: h => groundWorker.postMessage({ op: 'heat', url: dataUrl(dir + 'hex.bin'), ...h }),
   // the barriers on the map held in the ground or rising (the films)
   onRise: r => groundWorker.postMessage({ op: 'rise', ...r }),
+  // the green city (scripts/29_greening.mjs): the trees from the ground worker, the planted roofs and walls in the building shader
+  onGreen: on => {
+    setU(U.GREEN, on ? 1 : 0);
+    groundWorker.postMessage({ op: 'trees', url: dataUrl(dir + 'trees.bin'), on });
+    greenMetaP ||= fetch(dataUrl(dir + 'landmarks.json')).then(r => (r.ok ? r.json() : null)).catch(() => null).then(j => {
+      if (!j || !hz) return;
+      hz.greenMeta = j;
+      const el = document.querySelector('#green-city')?.parentElement?.querySelector('small');
+      if (el) el.textContent = `(${hz.greenNote()})`;
+    });
+  },
   // where the camera looks now (degrees, as flyTo takes them), for the films' turns
   view: () => ({ x: mapCam.goal.x, z: mapCam.goal.z, distance: mapCam.goal.distance, azimuth: mapCam.goal.azimuth * 180 / Math.PI, elevation: mapCam.goal.elevation * 180 / Math.PI }),
 }) : null;
@@ -428,6 +442,10 @@ groundMaterial('pontoonStreet', 'land', 0, [0.34, 0.001]).color = '#55595f';
   .forEach((c, k) => { groundMaterial(`heat${k}`, 'land', 0, [0.22, 0.0007]).color = c; });
 // vapour rising off the channels (puffs: a picture of the evaporation rate)
 rank(groundMaterial('vapour', 'land', 0.8, [0.36, 0.0011]), CHANNEL_RANK.things).color = '#d4e6f3';   // lit by its normals, so the puffs stand out on a light map
+// the green city's trees (terrain-worker.js setTrees): standing on the ground, lit by their normals
+groundMaterial('treeTrunk', 'land', 0.6).color = '#6e5640';
+['#5d8c3a', '#4b7a33', '#76a046'].forEach((c, k) => { groundMaterial(`treeCrown${k}`, 'land', 0.75).color = c; });
+groundMaterial('treePine', 'land', 0.75).color = '#3d6440';
 
 // water: one big quad under everything (render-core.js). It sinks as the camera rises (see
 // frame()): land and water are only metres apart, and a Depth32 buffer with a fixed near plane

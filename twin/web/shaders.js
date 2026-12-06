@@ -8,6 +8,7 @@
 //   storage1: palette, sRGB (schemes.js): periods at [i*4], uses at [(16+u)*4], year sources at
 //             [(22+s)*4], layer categories at [(48+c)*4], the storeys ramp at [112..115 * 4]
 //   uniforms (u_data.data[i], see U below)
+//   vertex_color.a: how green the building is drawn (U.GREEN, 0 for a landmark: flags bit 1)
 //
 // Colours are authored and lit in sRGB (the LAYRS look), then converted to linear for
 // framebuffer_encode, which expects linear light.
@@ -23,6 +24,7 @@ export const U = {
   LAYER_AT: 24,                // time a layer was opened (rise animation)
   PREV_MODE: 25, MODE_AT: 26,  // the mode before the last switch, and when it happened (colour cross-fade)
   PREV_MASK: 27, MASK_AT: 28,  // the period mask before the last change, and when (rise / sink)
+  GREEN: 29,                   // the green city (0..1): green roofs and climbing plants on every building but the landmarks
 };
 export const UNIFORM_FLOATS = 32;
 export const PALETTE_USE_OFFSET = 16;
@@ -182,12 +184,22 @@ fn vs_custom(in: VsIn) -> VsOut {
   c = mix(c, vec3<f32>(0.32, 0.30, 0.28), dust * 0.6);
   if (abs(gid - d0.z) < 0.5) { c = c * 0.62; }
   if (abs(gid - d0.w) < 0.5) { c = mix(c, vec3<f32>(0.05, 0.05, 0.08), 0.6); }
-  out.vertex_color = vec4<f32>(c, 1.0);
+  // the green city: every building but a landmark (flags bit 1) gets a green roof and climbing plants
+  // (a building a hazard layer colours keeps more of its colour, so the map still reads)
+  let green = select(u_data.data[7].y, 0.0, (flags & 2u) != 0u) * select(1.0, 0.4, mode > 3.5 && li > -0.5);
+  out.vertex_color = vec4<f32>(c, green);
   return out;
 }
 `;
 
 export const BUILDING_FRAGMENT = COMMON + /* wgsl */`
+fn hash2(q: vec2<f32>) -> f32 { return fract(sin(dot(q, vec2<f32>(127.1, 311.7))) * 43758.5453); }
+fn vnoise(q: vec2<f32>) -> f32 {
+  let i = floor(q);
+  let f = q - i;
+  let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), w.x), mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), w.x), w.y);
+}
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let d1 = u_data.data[1];
@@ -248,6 +260,34 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   // a touch less saturated than the palette: LAYRS's softer print look
   var c = in.vertex_color.rgb;
   c = mix(vec3<f32>(dot(c, vec3<f32>(0.299, 0.587, 0.114))), c, 0.86) * 0.96 + 0.04;
+  // the green city (U.GREEN, not on landmarks): planted roofs (sedum and grasses in patches, the
+  // building's own colour between them) and climbing plants up part of the walls. Drawn, not modelled:
+  // no plant here changes the flood, the fire or the heat.
+  let gw = in.vertex_color.a;
+  if (gw > 0.001) {
+    let p = in.world_pos.xz - floor(in.world_pos.xz / 2048.0) * 2048.0;   // hashes stay exact in f32
+    let gseed = fract(in.uv.x * 0.6180339);
+    if (n.y > 0.9) {
+      // mostly planted, a few bare gravel patches; tufts of darker grass and sedum turning red
+      let pn = vnoise(p / 3.0) * 0.7 + vnoise(p / 0.9 + 31.0) * 0.3;
+      let cover = mix(0.25 + 0.75 * smoothstep(0.16, 0.26, pn), 0.85, far);
+      var leaf = mix(vec3<f32>(0.47, 0.60, 0.29), vec3<f32>(0.33, 0.49, 0.22), vnoise(p / 0.6 + 7.0) * 0.6 + vnoise(p / 2.0 + 3.0) * 0.4);
+      leaf = mix(leaf, vec3<f32>(0.60, 0.50, 0.33), smoothstep(0.7, 0.88, vnoise(p / 4.0 + 17.0)) * 0.5);
+      c = mix(c, leaf, gw * cover);
+    } else {
+      let u = dot(p, vec2<f32>(-n.z, n.x));   // metres along the wall
+      // climbing plants in bays of 6 m, on about half of them: vertical strands from the ground, their
+      // ragged tops at 3 to 14 m, thinning toward the top
+      let col = floor(u / 6.0);
+      let r = hash2(vec2<f32>(col, gseed * 97.0));
+      let top = (3.0 + 11.0 * fract(r * 7.13)) * (0.8 + 0.2 * vnoise(vec2<f32>(u / 1.5, gseed * 13.0)));
+      let strand = vnoise(vec2<f32>(u / 0.8, hm / 6.0) + gseed * 50.0);
+      let dense = smoothstep(0.2, 0.35, strand - 0.35 * smoothstep(0.3 * top, top, hm));
+      let cover = select(0.0, mix(dense, 0.5, far), r < 0.5 && hm < top);
+      let leaf = mix(vec3<f32>(0.24, 0.40, 0.17), vec3<f32>(0.36, 0.52, 0.22), vnoise(vec2<f32>(u / 0.5, hm / 0.7)));
+      c = mix(c, leaf, gw * cover);
+    }
+  }
   c = c * light;
   // aerial perspective: distance haze toward the sky colour, never all the way
   c = mix(c, d2.rgb, 0.85 * smoothstep(d1.z, d1.w, dist));

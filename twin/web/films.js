@@ -4,7 +4,7 @@
 // reads the simulation live. hazards.js starts them (panel buttons, or ?play=flood|fire|heat).
 //
 //   flood  flood gates where the channels meet the rivers, barriers along every bank, the 1-in-500 flood
-//   fire   sprinkler lines where the forest meets the homes, sprayers along the channels, the wildfire
+//   fire   the sprinkler line between the forest and the buildings, sprayers along the channels, the wildfire
 //   heat   a hot day: pontoon streets with cars, then lowered into channels; the water evaporates and
 //          cools the air around it (heat-sim.js)
 //
@@ -178,14 +178,14 @@ async function fire(hz, f) {
   hz.filmSpray = true;   // the sprayers run before the fire comes, so the ride sees them
   f.apply();
   hz.syncTraffic();
-  await f.title('Film · Wildfire', 'Wildfire defences', 'Sprinkler lines where forest and grass meet the homes, sprayers along the channels',
+  await f.title('Film · Wildfire', 'Wildfire defences', 'A sprinkler line between the forest and the buildings, sprayers along the channels',
     'Fires starting in the forests and spreading with fuel, slope and wind');
-  f.say('Laying the sprinkler lines and the sprayers…');
+  f.say('Laying the sprinkler line and the sprayers…');
   await f.until(() => hz.curtainPts?.length && hz.sprayPts?.length, 60);
   const path = route(hz.curtainPts, CITY, 4, 200);
   if (path.length) {
     await f.fly({ x: path[0][0], z: path[0][1], y: path[0][2], ...LOW, azimuth: heading(path[0], path[1] || CITY, 35) }, 5);
-    f.say('Sprinkler lines on every edge from forest or grass into the homes, spraying all the time', () => `${fmt(hz.fireBarrierEdges)} lines, ${fmt(hz.sprinklerHeads)} sprinklers every 8 m: the strip stays soaked, the fire cannot cross it`);
+    f.say('The sprinkler line: the fewest hexes that cut every way from the deep forest to the buildings', () => `${fmt(hz.fireLineHexes)} hexes kept wet, ${fmt(hz.sprinklerHeads)} sprinklers every 8 m spraying all the time: the fire cannot cross them`);
     hz.o.onRise({ go: true });
     await f.orbit(30, 4.5);
     await f.glide(path, { speed: 40, inS: 2.5 });
@@ -210,7 +210,8 @@ async function fire(hz, f) {
 function fireLine(hz) {
   const d = hz.fireLive;
   if (!d) return 'The fires are starting…';
-  return `${fmt(d.burning)} hexes burning · ${fmt(d.burnt)} burnt · homes' hexes reached: ${fmt(d.homes)}`;
+  const W = hz.damage?.fire;   // damage.js: the buildings whose hex burns or has burnt
+  return `${fmt(d.burning)} hexes burning · ${fmt(d.burnt)} burnt${W ? ` · buildings reached: ${fmt(W.reached)}, people moved out: ${fmt(W.people)}` : ''}`;
 }
 
 // ---------- a hot day ----------

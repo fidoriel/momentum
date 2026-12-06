@@ -57,8 +57,12 @@ export class Hazards {
     // dark green; DESIGN_GROUND) drawn on the map. Off by default; ?floodplain=1 or the panel's switch
     this.floodplain = new URLSearchParams(location.search).get('floodplain') === '1';
     // water barriers where the wildfire meets the city (fire-sim.js setBarriers): off by default; ?firebarriers=1
-    this.fireBarriers = new URLSearchParams(location.search).get('firebarriers') === '1';
+    // the sprinkler line (fire-sim.js setBarriers): ?firebarriers=1 / 0 or the checkbox; unset, it is on in the redesign
+    { const q = new URLSearchParams(location.search).get('firebarriers'); this.fireBarriers = q === '1' ? true : q === '0' ? false : null; }
     this.fireBarrierEdges = 0;
+    // the green city (scripts/29_greening.mjs): trees, green roofs and climbing plants on every building but the
+    // landmarks. ?green=1 / 0 or the checkbox; unset, it is on in the redesign
+    { const q = new URLSearchParams(location.search).get('green'); this.green = q === '1' ? true : q === '0' ? false : null; }
     // streets into canals (canals.js): off, or the streets at least minWidth m wide, depth m deep;
     // ?canals=<min width> switches them on at load
     const q = Number(new URLSearchParams(location.search).get('canals'));
@@ -142,6 +146,19 @@ export class Hazards {
   }
   fireStatus(d) { this.fireLive = d; }
   // ---------- a hot day (heat-sim.js) ----------
+  /** The sprinkler line is on: as set (checkbox, ?firebarriers=), else in the redesign. */
+  get sprinklersOn() { return this.fireBarriers ?? this.design; }
+  /** The green city is on: as set (checkbox, ?green=), else in the redesign. */
+  get greenOn() { return this.green ?? this.design; }
+  /** Per hex: 1 where there are buildings (of the city shown), where the sprinkler line keeps the fire away from. */
+  homeHexes() {
+    const hx = this.cols.hex;
+    let n = 0;
+    for (let g = 0; g < this.n; g++) if (hx[g] + 1 > n) n = hx[g] + 1;
+    const homes = new Uint8Array(n);
+    for (let g = 0; g < this.n; g++) if (hx[g] >= 0 && this.exists(g)) homes[hx[g]] = 1;
+    return homes;
+  }
   /** Per hex: the heat proxy of its buildings (footprint-weighted) and its residents, for the worker. */
   heatInputs() {
     const C = this.cols, hx = C.hex;
@@ -349,8 +366,9 @@ export class Hazards {
     // the fluid plays the flood that is on (the worst, if the count view is on)
     const f = this.multi ? 2 : ['flood10', 'flood100', 'flood500'].findIndex(s => this.active.has(s));
     if (f !== this.flood) { this.flood = f; this.o.onFlood?.(f); }
-    const fire = this.multi || this.active.has('wildfire'), fireKey = `${fire}|${this.design}|${this.fireBarriers}`;
-    if (fireKey !== this.fireKey) { this.fireKey = fireKey; this.o.onFire?.(fire, this.design, this.fireBarriers); }
+    const fire = this.multi || this.active.has('wildfire'), fireKey = `${fire}|${this.design}|${this.sprinklersOn}`;
+    if (fireKey !== this.fireKey) { this.fireKey = fireKey; this.o.onFire?.(fire, this.design, this.sprinklersOn, this.sprinklersOn ? this.homeHexes() : null); }
+    if (this.greenOn !== this.greenKey) { this.greenKey = this.greenOn; this.o.onGreen?.(this.greenOn); }
     this.syncPontoons();
     this.syncHeat();
   }
@@ -444,6 +462,8 @@ export class Hazards {
       ${designNote}
       ${this.design ? `<label class="hz-check"><input type="checkbox" id="floodplain" ${this.floodplain ? 'checked' : ''}> Flutgebiet: show the vacated land given back
         <small>(flood plain to wetland, light green; forest plots to forest, dark green)</small></label>` : ''}
+      <label class="hz-check"><input type="checkbox" id="green-city" ${this.greenOn ? 'checked' : ''}> Green city: trees, green roofs and climbing plants
+        <small>(${this.greenNote()})</small></label>
       <h2>Simulate the Earth</h2>
       <p class="note">Switch hazards on to see what they reach. One flood at a time; with several hazards on, a building shows the first that reaches it.</p>
       <button class="hz-play${this.tour && !this.tour.film ? ' on' : ''}" data-act="play">${this.tour && !this.tour.film ? `■ Stop <small>${this.tour.i + 1} / ${this.tour.n}</small>` : '▶ Play simulation'}</button>
@@ -465,7 +485,7 @@ export class Hazards {
         <p class="note" id="heat-live">${this.heatHtml()}</p>
         <p class="note">The air outside the city follows a day over 35 °C (22 °C at 05:00, 36 °C at 15:00). Sealed ground with little shade (the heat proxy) is up to 3 K warmer in full sun. Open water (the rivers, and the channels in channel mode) evaporates at the Penman open-water rate and cools its hex by up to 2.5 K when all of it is water; the warmth and the cooling spread to the neighbours, more downwind. Buildings' shade and the night are not modelled. The map shows the hexes near the camera; the vapour puffs over the channels are a picture of the evaporation rate.</p>
       </section>` : ''}
-      <label class="hz-check"><input type="checkbox" id="fire-barriers" ${this.fireBarriers ? 'checked' : ''}> Water barriers where the wildfire meets the city
+      <label class="hz-check"><input type="checkbox" id="fire-barriers" ${this.sprinklersOn ? 'checked' : ''}> Sprinkler line between the forest and the buildings
         <small id="fire-barriers-note">${this.fireBarriersNote()}</small></label>
       <p class="note">Water and fire are simulated: the flood flows from the rivers to JRC's extent; fires start in the forests and spread with fuel, slope and wind. Wind from the west-southwest (Potsdam's prevailing wind; the toolkit has its speed, not its direction).</p>
       ${im ? `<section class="hz-impact"><h3>Impact${ids.length > 1 ? ' of these together' : ''}</h3>
@@ -519,6 +539,7 @@ export class Hazards {
     el.querySelector('[data-act=multi]').onclick = () => { this.multi = !this.multi; apply(); };
     el.querySelectorAll('[data-design]').forEach(b => b.onclick = () => { this.setDesign(b.dataset.design === '1'); rerender(); });
     el.querySelector('#fire-barriers').onchange = e => { this.fireBarriers = e.target.checked; this.recolor(); };
+    el.querySelector('#green-city').onchange = e => { this.green = e.target.checked; this.recolor(); };
     const fp = el.querySelector('#floodplain');
     if (fp) fp.onchange = () => { this.floodplain = fp.checked; this.showFloodplain(); };
     el.querySelector('[data-act=play]').onclick = () => this.play(this.tour && !this.tour.film ? null : 'tour');
@@ -558,15 +579,23 @@ export class Hazards {
   }
   fireBarriersStatus(d) {
     this.fireBarrierEdges = d.edges;
+    this.fireLineHexes = d.hexes || 0;
     this.curtainPts = d.pts || [];
     this.sprinklerHeads = d.heads || 0;
     const el = document.getElementById('fire-barriers-note');
     if (el) el.innerHTML = this.fireBarriersNote();
   }
   fireBarriersNote() {
-    return this.fireBarriers && this.fireBarrierEdges
-      ? `(${this.fireBarrierEdges.toLocaleString('en-US')} sprinkler lines, ${this.sprinklerHeads.toLocaleString('en-US')} sprinklers every 8 m spraying all the time, on every hex edge from burnable land into the homes' zone: the soaked strip stops the fire. Zoom in to see the jets.)`
-      : '(sprinkler lines, spraying all the time, on every hex edge from burnable land into the homes\' zone: the soaked strip stops the fire)';
+    const what = 'the fewest hexes that, kept wet, cut every way from the deep forest, where the fires start, to the buildings (a minimum cut)';
+    return this.sprinklersOn && this.fireBarrierEdges
+      ? `(${fmt(this.fireLineHexes)} hexes, ${what}; their soaked ground does not burn. ${fmt(this.sprinklerHeads)} sprinklers every 8 m along ${fmt(this.fireBarrierEdges)} pipe stretches on the forest side, spraying all the time. On by default in the redesign. Zoom in to see the jets.)`
+      : `(${what}; on by default in the redesign)`;
+  }
+  greenNote() {
+    const L = this.greenMeta;
+    const trees = L ? `${fmt(L.trees.total)} trees placed by rule (${fmt(L.trees.street)} along the streets, ${fmt(L.trees.park)} in the parks, ${fmt(L.trees.yard)} in yards and courtyards), not a tree survey` : 'trees placed by rule, not a tree survey';
+    const marks = L ? `${fmt(L.gids.length)} buildings keep their face: the landmarks, the churches and everything in the historic gardens (${L.gardens.join(', ')}), where no tree is added either` : 'the landmarks and historic gardens are left as they are';
+    return `${trees}; every other building gets a planted roof and climbing plants. ${marks}. Drawn, not modelled: the flood, the fire and the heat do not count them. On by default in the redesign`;
   }
   /** The wetland and forest of the redesign on the map: in the redesign, with the flag on. */
   showFloodplain() { for (const k of DESIGN_GROUND) this.o.onInfra(k.kind, this.design && this.floodplain); }
