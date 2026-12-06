@@ -17,17 +17,20 @@ import common as C   # boundary, hazards, class names, colours, provenance log
 
 HERE = C.HERE
 REPO = C.REPO
+# "gpu" = the U-Net version (gpu3_train.py): same images and labels, own prediction and outputs.
+VARIANT = os.environ.get("BONUS_DOP_VARIANT", "").strip().lower()
+
 DATA = HERE / "data_dop"
 ZIPS = DATA / "zips"             # original 20 cm tiles (git-ignored, also used for judge crops)
-OUT = HERE / "output_dop"
+OUT = HERE / ("output_gpu" if VARIANT == "gpu" else "output_dop")
 JUDGE = OUT / "judge"
 SELFCHECK = OUT / "selfcheck"
 
 MOSAIC = DATA / "dop_1m.tif"     # 4 bands uint8: red, green, blue, near-infrared
 LABELS = DATA / "labels_1m.tif"  # uint8 class per pixel (training and scoring only)
-PRED = DATA / "prediction_1m.tif"
+PRED = DATA / ("prediction_gpu_1m.tif" if VARIANT == "gpu" else "prediction_1m.tif")
 THRESHOLDS = OUT / "thresholds.json"
-MODEL = OUT / "model.joblib"
+MODEL = OUT / ("model_unet.pt" if VARIANT == "gpu" else "model.joblib")
 PREVIEW = OUT / "dop_preview_5m.tif"
 
 CRS = "EPSG:25833"
@@ -145,7 +148,7 @@ def open_tile_20cm(e: int, n: int):
 
 
 def log(step: str, **details):
-    C.log("dop_" + step, **details)
+    C.log(("gpu_" if VARIANT == "gpu" else "dop_") + step, **details)
 
 
 def load_json(path):

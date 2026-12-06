@@ -58,6 +58,13 @@ python run_dop.py
 Roughly 1 to 2 hours on a laptop, most of it downloading 18 GB of orthophotos and predicting
 190 million pixels.
 
+## Vision model on a GPU (U-Net)
+
+With an NVIDIA GPU, `run_gpu.py` trains a **U-Net segmentation network** (ResNet-34 encoder,
+ImageNet pre-trained) on the same orthophotos and labels instead of the pixel classifier, with
+exactly the same cross-validation and thresholds. Results go to `output_gpu/`. Setup in
+[GPU.md](GPU.md).
+
 ## Where the data runs out
 
 - **Labels lag behind the photo.** ALKIS and OSM miss some new buildings and building sites; the
