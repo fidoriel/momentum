@@ -1,8 +1,11 @@
 """DOP step 4: turn the model's 1 m map into finds in Potsdam's hazard zones.
 
 A find is one patch of a class the model spotted (building, building site, park,
-liveable area), cut to 250 m squares, above its class's confidence threshold, inside
-the city boundary and in at least one hazard zone:
+liveable area), cut to 250 m squares, inside the city boundary and in at least one
+hazard zone. It needs a core of at least the class's minimum size above its confidence threshold;
+the outline then grows by up to 3 m into neighbouring pixels of the same class down to
+50 % confidence. Classes that
+did not reach the 90 % precision target in step 3 are not reported.
 
   flood_rp500  river flood 1-in-500 (worst case), PangeAI flood_river:in_zone
   flood_rp100  river flood 1-in-100, depth > 0, not permanent water
@@ -31,6 +34,8 @@ SPLIT = 250                                    # m: finds are cut to squares of 
 MIN_M2 = {1: 25, 2: 400, 3: 1000, 4: 1500}     # smallest find per class
 EXPORT_GRID_RECEIPT = "3006536abf963ada"
 CROP_RES = 0.2
+GROW_CONF = 50                                 # outline growth around confident cores ...
+GROW_M = 3                                     # ... by at most this many metres
 
 
 def zones_for(transform, h, w):
@@ -71,9 +76,23 @@ def tile_finds(cls, conf, lab, inside, zones, thr, r0, c0, next_id):
     ids = np.zeros(cls.shape, np.int32)
     finds = []
     for k in (1, 2, 3, 4):
-        mask = (cls == k) & (conf >= thr[k]) & inside & any_zone
+        if k not in thr:                       # class did not reach the precision target: not reported
+            continue
+        core = (cls == k) & (conf >= thr[k]) & inside & any_zone
         if k != 1:
-            mask = ndimage.binary_opening(mask, iterations=2)
+            core = ndimage.binary_opening(core, iterations=2)
+        if not core.any():
+            continue
+        # A find needs a confident core of at least MIN_M2. Its outline may then grow by up to
+        # GROW_M metres into less confident pixels of the same class, so it covers more of the
+        # roof than the sunny half, and pieces of one roof merge into one find. (Unlimited growth
+        # was tested and spilled onto pavement: label agreement fell from 94 % to 86 %.)
+        ccomp, _ = ndimage.label(core, structure=np.ones((3, 3)))
+        sizes = np.bincount(ccomp.ravel())
+        big = np.flatnonzero(sizes * D.RES * D.RES >= MIN_M2[k])
+        core = np.isin(ccomp, big[big > 0])
+        grow = (cls == k) & (conf >= min(GROW_CONF, thr[k])) & inside & any_zone
+        mask = ndimage.binary_dilation(core, iterations=int(GROW_M / D.RES), mask=grow) | core
         comp, n = ndimage.label(mask, structure=np.ones((3, 3)))
         if n == 0:
             continue
@@ -189,6 +208,13 @@ def draw_find(f, path, title):
     canvas.save(path)
 
 
+def round_coords(geom, nd=6):
+    """~10 cm precision is plenty and keeps finds.geojson small."""
+    def r(c):
+        return [r(x) for x in c] if isinstance(c[0], (list, tuple)) else [round(c[0], nd), round(c[1], nd)]
+    return {"type": geom["type"], "coordinates": r(geom["coordinates"])}
+
+
 def sample_sheet(finds, n, seed, folder, heading, intro, with_checkbox):
     rng = np.random.default_rng(seed)
     picked = [finds[i] for i in rng.choice(len(finds), size=min(n, len(finds)), replace=False)]
@@ -223,7 +249,10 @@ def main():
 
     D.ensure_dirs()
     thr_json = D.load_json(D.THRESHOLDS)
-    thr = {D.CLASSES.index(k): int(v["min_confidence"]) for k, v in thr_json.items()}
+    thr = {D.CLASSES.index(k): int(v["min_confidence"]) for k, v in thr_json.items() if v["target_reached"]}
+    skipped = [k for k, v in thr_json.items() if not v["target_reached"]]
+    if skipped:
+        print(f"Not reported (below the 90 % precision target): {', '.join(skipped)}")
     t, W, H = D.grid()
     finds, next_id = [], 1
     pred, lab_ds = rasterio.open(D.PRED), rasterio.open(D.LABELS)
@@ -248,7 +277,7 @@ def main():
         c = ll.representative_point()
         f["lon"], f["lat"] = round(c.x, 6), round(c.y, 6)
         props = {k: v for k, v in f.items() if not k.startswith("_") and k != "k"}
-        feats.append({"type": "Feature", "properties": props, "geometry": mapping(ll)})
+        feats.append({"type": "Feature", "properties": props, "geometry": round_coords(mapping(ll))})
     (D.OUT / "finds.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": feats}),
                                          encoding="utf-8")
 

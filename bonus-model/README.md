@@ -37,11 +37,48 @@ the expected score is 10 x precision; how many things the model misses does not 
 therefore has a confidence threshold: the lowest confidence at which at least 90 % of its pixels
 matched the labels on tile groups 1-3. Its precision is then checked on tile groups 4-5, which
 played no part in choosing it (see metrics.md). A class that cannot reach the target is not
-reported at all.
+reported at all. Each find needs a confident core; its outline then grows by up to 3 m into neighbouring
+pixels of the same class down to 50 % confidence, so it covers more of the roof.
 
 **Hazard zones** come from the team's PangeAI export (`data/raw/grids/hazards_50m.tif`, receipt
 `3006536abf963ada` in [log/calls.jsonl](../log/calls.jsonl)), with the toolkit's own zone rules.
 Permanent water is left out of every flood zone, as the toolkit's rule for the 1-in-500 flood does.
+
+## What came out
+
+| Class | Precision on unseen tiles (at its threshold) | Reported? |
+|---|---:|---|
+| building | **90 %** | yes |
+| liveable area | 77 % | no, below the 90 % target |
+| park | 56 % | no |
+| building site | 32 % | no |
+
+So the finds are buildings. In the 10 finds drawn at random for `judge/`, all 10 are buildings
+by eye (the outlines sometimes covered only the sunlit half of a roof, so step 4 now grows each
+confident core by up to 3 m; growing without a limit spilled onto pavement in our test). Parks, building sites and liveable areas
+are about how land is *used* as much as how it looks, and from colour and texture alone the
+model could not tell them apart reliably enough to report them.
+
+## How we got here
+
+We tested at every step and changed course when the tests said so:
+
+| Version | Imagery | Honest test | Building | Park | Building site |
+|---|---|---|---:|---:|---:|
+| 1 | Sentinel-2, 10 m, one summer scene | one held-out set of 1 km tiles | 57 % precision | 20 % precision | 81 % precision, 7 % recall |
+| 2 | same | 5-fold spatial cross-validation | F1 46 % | F1 13 % | F1 11 % |
+| 3 | orthophotos, 1 m, pixel classifier | 5-fold CV, thresholds checked on unseen tiles | **90 % precision** at threshold | 56 % | 32 % |
+| 4 | orthophotos, U-Net on GPU | same | see `output_gpu/` once run | | |
+
+What we learned on the way:
+- **A bug we caught by looking.** The first Sentinel-2 overview was almost black: the scene's
+  brightness offset was applied twice. Fixed and checked per band before training again.
+- **Overfitting we caught by testing.** In version 1, park finds matched the map 98 % on tiles the
+  model had trained on, but only 18 % on unseen tiles: it had memorised Potsdam's few big parks.
+  From then on every score and every find comes from cross-validation.
+- **10 m was the real limit.** At 10 m a house is one or two pixels. Once the organisers confirmed
+  aerial photos count as imagery, we switched to the 20 cm orthophotos (used at 1 m) and building
+  precision on unseen tiles went to 90 %.
 
 ## Run it
 

@@ -1,0 +1,26 @@
+{
+  "building": {
+    "min_confidence": 73,
+    "precision_when_chosen": 0.902,
+    "pixels": 7901,
+    "target_reached": true
+  },
+  "building_site": {
+    "min_confidence": 45,
+    "precision_when_chosen": 0.207,
+    "pixels": 208,
+    "target_reached": false
+  },
+  "park": {
+    "min_confidence": 72,
+    "precision_when_chosen": 0.584,
+    "pixels": 226,
+    "target_reached": false
+  },
+  "liveable_area": {
+    "min_confidence": 85,
+    "precision_when_chosen": 0.798,
+    "pixels": 297,
+    "target_reached": false
+  }
+}

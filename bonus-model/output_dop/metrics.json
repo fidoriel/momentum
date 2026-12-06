@@ -1,0 +1,169 @@
+{
+  "thresholds": {
+    "building": {
+      "min_confidence": 73,
+      "precision_when_chosen": 0.902,
+      "pixels": 7901,
+      "target_reached": true
+    },
+    "building_site": {
+      "min_confidence": 45,
+      "precision_when_chosen": 0.207,
+      "pixels": 208,
+      "target_reached": false
+    },
+    "park": {
+      "min_confidence": 72,
+      "precision_when_chosen": 0.584,
+      "pixels": 226,
+      "target_reached": false
+    },
+    "liveable_area": {
+      "min_confidence": 85,
+      "precision_when_chosen": 0.798,
+      "pixels": 297,
+      "target_reached": false
+    }
+  },
+  "check": {
+    "building": {
+      "precision": 0.8996770721205597,
+      "recall": 0.3465748880411345,
+      "pixels_reported": 4645
+    },
+    "building_site": {
+      "precision": 0.31952662721893493,
+      "recall": 0.05953693495038589,
+      "pixels_reported": 338
+    },
+    "park": {
+      "precision": 0.5603448275862069,
+      "recall": 0.002583876609953888,
+      "pixels_reported": 116
+    },
+    "liveable_area": {
+      "precision": 0.7672413793103449,
+      "recall": 0.006240140227870289,
+      "pixels_reported": 232
+    }
+  },
+  "all": {
+    "overall_accuracy": 0.8612979792409958,
+    "macro_f1": 0.4111871455550958,
+    "per_class": {
+      "other": {
+        "precision": 0.8762552667607697,
+        "recall": 0.9805012273574228,
+        "f1": 0.9254518481653415,
+        "pixels": 842053
+      },
+      "building": {
+        "precision": 0.7514646053702196,
+        "recall": 0.5670821564533955,
+        "f1": 0.6463815789473685,
+        "pixels": 32572
+      },
+      "building_site": {
+        "precision": 0.2457757296466974,
+        "recall": 0.02066916419067304,
+        "f1": 0.03813155386081983,
+        "pixels": 7741
+      },
+      "park": {
+        "precision": 0.35878402262283493,
+        "recall": 0.01840935884646776,
+        "f1": 0.035021737630253263,
+        "pixels": 55135
+      },
+      "liveable_area": {
+        "precision": 0.5969955540827879,
+        "recall": 0.3133097591374163,
+        "f1": 0.4109490091716961,
+        "pixels": 69002
+      }
+    },
+    "confusion_matrix": {
+      "rows_true_cols_pred": [
+        "other",
+        "building",
+        "building_site",
+        "park",
+        "liveable_area"
+      ],
+      "values": [
+        [
+          825634,
+          3527,
+          406,
+          1339,
+          11147
+        ],
+        [
+          12688,
+          18471,
+          30,
+          48,
+          1335
+        ],
+        [
+          7189,
+          121,
+          160,
+          47,
+          224
+        ],
+        [
+          51922,
+          291,
+          19,
+          1015,
+          1888
+        ],
+        [
+          44797,
+          2170,
+          36,
+          380,
+          21619
+        ]
+      ]
+    }
+  },
+  "n_eval": 1006503,
+  "features": [
+    "red",
+    "green",
+    "blue",
+    "nir",
+    "brightness",
+    "ndvi",
+    "ndwi",
+    "saturation",
+    "brightness_mean3m",
+    "brightness_std3m",
+    "brightness_mean9m",
+    "brightness_std9m",
+    "brightness_mean25m",
+    "brightness_std25m",
+    "ndvi_mean3m",
+    "ndvi_std3m",
+    "ndvi_mean9m",
+    "ndvi_std9m",
+    "ndvi_mean25m",
+    "ndvi_std25m",
+    "nir_mean3m",
+    "nir_std3m",
+    "nir_mean9m",
+    "nir_std9m",
+    "nir_mean25m",
+    "nir_std25m",
+    "edges_mean3m",
+    "edges_mean9m",
+    "bright_tophat15m",
+    "dark_tophat15m",
+    "shadow_share9m",
+    "ndvi_mean51m",
+    "unvegetated_share51m"
+  ],
+  "split": "5-fold spatial cross-validation on 1 km tiles; thresholds chosen on folds 1-3, checked on 4-5"
+}
